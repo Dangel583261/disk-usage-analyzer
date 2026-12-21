@@ -21,7 +21,7 @@ input_dir="$package_dir/input"
 mkdir -p "$input_dir"
 cp target/DiskUsageAnalyzer.jar "$input_dir/"
 
-jpackage --type dmg \
+jpackage --type app-image \
     --name "Disk Usage Analyzer" \
     --vendor Tange \
     --input "$input_dir" \
@@ -30,4 +30,7 @@ jpackage --type dmg \
     --mac-package-identifier com.tange.diskusage \
     --dest "$package_dir"
 
-printf 'Disk image: %s\n' "$package_dir"/*.dmg
+app="$package_dir/Disk Usage Analyzer.app"
+archive="$package_dir/DiskUsageAnalyzer-macos.zip"
+ditto -c -k --keepParent "$app" "$archive"
+printf 'Application: %s\nPortable ZIP: %s\n' "$app" "$archive"

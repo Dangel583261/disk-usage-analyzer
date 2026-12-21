@@ -2,7 +2,7 @@
 
 ## Project Structure & Module Organization
 
-Disk Usage Analyzer is a Java 21 desktop app built with Swing, FlatLaf, and JFreeChart. Production code lives under `src/main/java/com/tange/diskusage/`. `Main.java` launches the UI, `core/` handles scanning and the result tree, `ui/` handles Swing views and interactions, and `util/` handles formatting and file-manager integration. Tests mirror the production packages under `src/test/java/`. The GitHub Actions release workflow lives in `.github/workflows/release.yml` and publishes a portable Windows ZIP, macOS installers, and a portable JAR when a version tag is pushed.
+Disk Usage Analyzer is a Java 21 desktop app built with Swing, FlatLaf, and JFreeChart. Production code lives under `src/main/java/com/tange/diskusage/`. `Main.java` launches the UI, `core/` handles scanning and the result tree, `ui/` handles Swing views and interactions, and `util/` handles formatting and file-manager integration. Tests mirror the production packages under `src/test/java/`. The GitHub Actions release workflow lives in `.github/workflows/release.yml` and publishes portable ZIPs for Windows and macOS and a portable JAR when a version tag is pushed.
 
 ## Build, Test, and Development Commands
 

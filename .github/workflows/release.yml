@@ -49,13 +49,10 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
-            type: zip
           - os: macos-15
             platform: macos-arm64
-            type: dmg
           - os: macos-15-intel
             platform: macos-x64
-            type: dmg
     runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
@@ -76,7 +73,6 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
           PLATFORM: ${{ matrix.platform }}
-          PACKAGE_TYPE: ${{ matrix.type }}
         run: |
           mkdir -p build/input dist
           cp target/DiskUsageAnalyzer.jar build/input/
@@ -91,21 +87,21 @@ jobs:
             --main-jar DiskUsageAnalyzer.jar
             --main-class com.tange.diskusage.Main
             --dest dist
+            --type app-image
           )
 
-          if [[ "$PACKAGE_TYPE" == "zip" ]]; then
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
             jpackage "${COMMON[@]}" \
-              --type app-image \
               --icon packaging/windows/DiskUsageAnalyzer.ico
           else
             jpackage "${COMMON[@]}" \
-              --type dmg \
               --mac-package-identifier com.tange.diskusage
-            mv dist/*.dmg "dist/DiskUsageAnalyzer-${VERSION}-${PLATFORM}.dmg"
+            ditto -c -k --keepParent "dist/Disk Usage Analyzer.app" \
+              "dist/DiskUsageAnalyzer-${VERSION}-${PLATFORM}.zip"
           fi
 
       - name: Archive portable Windows app
-        if: matrix.type == 'zip'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -118,7 +114,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: DiskUsageAnalyzer-${{ matrix.platform }}
-          path: dist/DiskUsageAnalyzer-*-${{ matrix.platform }}.${{ matrix.type }}
+          path: dist/DiskUsageAnalyzer-*-${{ matrix.platform }}.zip
           if-no-files-found: error
           retention-days: 1
 

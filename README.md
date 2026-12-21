@@ -63,7 +63,7 @@ Double-click `target/portable/Disk Usage Analyzer/Disk Usage Analyzer.exe` to la
 bash build-macos.sh
 ```
 
-Open the DMG in `target/portable/`. The package uses the architecture of the JDK that runs `jpackage`.
+Open `target/portable/Disk Usage Analyzer.app` or share `target/portable/DiskUsageAnalyzer-macos.zip`. The app uses the architecture of the JDK that runs `jpackage`.
 
 ## Releases (GitHub Actions)
 
@@ -79,13 +79,13 @@ git push origin v1.0.0
 The workflow builds and attaches:
 
 - `DiskUsageAnalyzer-<version>-windows-x64.zip` — portable Windows app with a bundled Java runtime
-- `DiskUsageAnalyzer-<version>-macos-arm64.dmg` — macOS installer for Apple Silicon
-- `DiskUsageAnalyzer-<version>-macos-x64.dmg` — macOS installer for Intel Macs
+- `DiskUsageAnalyzer-<version>-macos-arm64.zip` — portable macOS app for Apple Silicon
+- `DiskUsageAnalyzer-<version>-macos-x64.zip` — portable macOS app for Intel Macs
 - `DiskUsageAnalyzer-<version>.jar` — portable shaded jar for any platform with Java 21+
 
 On Windows, extract the ZIP and double-click **Disk Usage Analyzer.exe**. The launcher displays a custom pie-chart icon in Explorer. Keep the executable in the extracted folder alongside its `app` and `runtime` directories.
 
-The Windows app and macOS installers include a Java runtime. You can run the workflow manually from **Actions → Release → Run workflow** to test the build and download the workflow artifacts.
+On macOS, extract the ZIP for your Mac and double-click **Disk Usage Analyzer.app**. The Windows and macOS apps include a Java runtime. You can run the workflow manually from **Actions → Release → Run workflow** to test the build and download the workflow artifacts.
 
 > **Note:** Release packages are currently unsigned. Windows SmartScreen or macOS Gatekeeper may warn on launch.
 
@@ -112,7 +112,7 @@ The status bar reports total bytes, files, folders, errors, and elapsed time.
 ## Project Structure
 
 ```text
-.github/workflows/release.yml    # Tag-triggered release builds (zip/dmg/jar)
+.github/workflows/release.yml    # Tag-triggered release builds (zip/jar)
 src/main/java/com/tange/diskusage/
 ├── Main.java                     # App entry point, sets FlatLaf dark theme
 ├── core/

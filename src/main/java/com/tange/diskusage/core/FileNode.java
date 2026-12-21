@@ -12,8 +12,8 @@ import java.util.Map;
  *
  * <p>Mutable while scanning. Each directory node is owned by the single
  * worker that scans its directory, so its children map and size are only
- * touched by one thread at a time. The tree becomes read-only once all scan
- * workers have finished (the scanner joins them before rolling up sizes).
+ * touched by one thread at a time. After scanning, the UI owns the tree and
+ * can replace a subtree with the result of a refresh.
  */
 public final class FileNode {
 
@@ -29,7 +29,7 @@ public final class FileNode {
     private final NodeType type;
     private final Path path;
     private long size;
-    private final Map<String, FileNode> children = new HashMap<>();
+    private Map<String, FileNode> children;
     private volatile List<FileNode> sortedChildren;
 
     private FileNode(String name, NodeType type, Path path) {
@@ -43,6 +43,9 @@ public final class FileNode {
     }
 
     public FileNode child(String name, NodeType type, Path path) {
+        if (children == null) {
+            children = new HashMap<>();
+        }
         return children.computeIfAbsent(name, k -> new FileNode(k, type, path));
     }
 
@@ -50,12 +53,44 @@ public final class FileNode {
         size += bytes;
     }
 
-    public String name() {
-        return name;
+    // Called after this directory and its descendants have finished scanning.
+    void addChildSizes() {
+        if (children != null) {
+            for (FileNode child : children.values()) {
+                size += child.size;
+            }
+        }
     }
 
-    public NodeType type() {
-        return type;
+    /**
+     * Replaces an existing descendant with a completed scan and updates the
+     * sizes and sort order of its ancestors. Call from the tree's owning thread.
+     */
+    public void replaceDescendant(FileNode replacement) {
+        if (path.equals(replacement.path) || !replacement.path.startsWith(path)) {
+            throw new IllegalArgumentException("Expected a descendant of " + path);
+        }
+
+        var ancestors = new ArrayList<FileNode>();
+        FileNode current = this;
+        for (Path component : path.relativize(replacement.path)) {
+            ancestors.add(current);
+            current = current.children == null ? null : current.children.get(component.toString());
+            if (current == null) {
+                throw new IllegalArgumentException("Missing descendant: " + replacement.path);
+            }
+        }
+
+        ancestors.getLast().children.put(current.name, replacement);
+        long difference = replacement.size - current.size;
+        for (FileNode ancestor : ancestors) {
+            ancestor.size += difference;
+            ancestor.sortedChildren = null;
+        }
+    }
+
+    public String name() {
+        return name;
     }
 
     public Path path() {
@@ -70,15 +105,14 @@ public final class FileNode {
         return size;
     }
 
-    public List<FileNode> childNodes() {
-        return List.copyOf(children.values());
-    }
-
     /**
      * Children sorted by size descending, then name ascending.
      * Call only after the scan has completed.
      */
     public List<FileNode> sortedChildren() {
+        if (children == null) {
+            return List.of();
+        }
         var cached = sortedChildren;
         if (cached == null) {
             var sorted = new ArrayList<>(children.values());

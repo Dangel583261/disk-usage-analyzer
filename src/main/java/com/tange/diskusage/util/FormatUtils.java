@@ -2,7 +2,7 @@ package com.tange.diskusage.util;
 
 import java.util.Locale;
 
-/** Human-readable formatting of sizes, counts and percentages. */
+/** Human-readable formatting of sizes, percentages and durations. */
 public final class FormatUtils {
 
     private static final String[] UNITS = {"B", "KB", "MB", "GB", "TB", "PB"};
@@ -20,10 +20,6 @@ public final class FormatUtils {
         String number = unit == 0 ? Long.toString(Math.abs(value)) : String.format(Locale.US, "%.1f", abs);
         String sign = value < 0 ? "-" : "";
         return sign + number + " " + UNITS[unit];
-    }
-
-    public static String count(long value) {
-        return String.format(Locale.US, "%,d", value);
     }
 
     public static String percent(double fraction) {

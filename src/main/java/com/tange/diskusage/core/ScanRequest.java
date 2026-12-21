@@ -33,6 +33,6 @@ public record ScanRequest(Path root, int threads) {
     }
 
     public static int defaultThreads() {
-        return Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors()));
+        return Math.clamp(Runtime.getRuntime().availableProcessors(), 2, 8);
     }
 }

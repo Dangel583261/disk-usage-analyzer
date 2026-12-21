@@ -17,8 +17,4 @@ public record ScanStats(
         long errors,
         long skippedLinks,
         long skippedSpecial) {
-
-    public static ScanStats empty() {
-        return new ScanStats(0, 0, 0, 0, 0, 0);
-    }
 }

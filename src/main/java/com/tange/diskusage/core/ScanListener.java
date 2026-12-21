@@ -14,7 +14,4 @@ public interface ScanListener {
 
     default void onCompleted(ScanResult result) {
     }
-
-    default void onFailed(Throwable cause) {
-    }
 }

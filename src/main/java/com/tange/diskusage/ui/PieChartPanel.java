@@ -60,7 +60,6 @@ public final class PieChartPanel extends JPanel {
     private final TitledBorder titleBorder = BorderFactory.createTitledBorder("Top-level distribution");
     private final ChartPanel chartPanel;
     private final PiePlot<String> plot;
-    private final JLabel emptyLabel;
 
     /** Dataset key (unique slice label) to the node it represents. */
     private final Map<String, FileNode> nodesByKey = new LinkedHashMap<>();
@@ -75,9 +74,11 @@ public final class PieChartPanel extends JPanel {
         var initialDataset = new DefaultPieDataset<String>();
         // No bottom legend: slices are labelled directly and hover shows details.
         var chart = ChartFactory.createPieChart(null, initialDataset, false, true, false);
-        // ChartFactory creates its own internal plot; adopt it so setData()
-        // and applyTheme() actually affect what the chart draws.
-        plot = (PiePlot<String>) chart.getPlot();
+        // The factory builds the plot from the String-keyed dataset above,
+        // but getPlot() exposes only the non-generic base type.
+        @SuppressWarnings("unchecked")
+        var piePlot = (PiePlot<String>) chart.getPlot();
+        plot = piePlot;
         plot.setLabelGenerator(new DiskUsageLabelGenerator());
         // Flat, theme-consistent look: no label box, border or shadow, and no
         // drop shadow behind the pie. The label shadow paint is drawn without a
@@ -90,8 +91,7 @@ public final class PieChartPanel extends JPanel {
         chartPanel.setMouseWheelEnabled(false);
         add(chartPanel, "chart");
 
-        emptyLabel = new JLabel("No data to display", SwingConstants.CENTER);
-        add(emptyLabel, "empty");
+        add(new JLabel("No data to display", SwingConstants.CENTER), "empty");
 
         chartPanel.addChartMouseListener(new ChartMouseListener() {
             @Override
@@ -152,7 +152,7 @@ public final class PieChartPanel extends JPanel {
 
         // If even the largest entry is below the threshold (e.g. a drive with
         // dozens of equally sized folders), show the top entries anyway.
-        boolean evenlySpread = (double) sorted.get(0).totalSize() / grandTotal < MIN_NAMED_SHARE;
+        boolean evenlySpread = (double) sorted.getFirst().totalSize() / grandTotal < MIN_NAMED_SHARE;
 
         long shownTotal = 0;
         long otherTotal = 0;
@@ -211,11 +211,8 @@ public final class PieChartPanel extends JPanel {
     }
 
     private FileNode nodeFor(ChartEntity entity) {
-        if (entity instanceof PieSectionEntity section) {
-            FileNode node = nodesByKey.get((String) section.getSectionKey());
-            if (node != null) {
-                return node;
-            }
+        if (entity instanceof PieSectionEntity section && section.getSectionKey() instanceof String key) {
+            return nodesByKey.get(key);
         }
         return null;
     }
@@ -233,7 +230,7 @@ public final class PieChartPanel extends JPanel {
         plot.setOutlinePaint(background);
         plot.setDefaultSectionOutlinePaint(background);
         plot.setLabelPaint(foreground);
-        plot.setLabelLinkPaint(mix(foreground, background, 0.45f));
+        plot.setLabelLinkPaint(labelLinkColor(foreground, background));
         plot.setLabelLinkStroke(new BasicStroke(1f));
         if (font != null) {
             plot.setLabelFont(font);
@@ -246,13 +243,13 @@ public final class PieChartPanel extends JPanel {
         chartPanel.repaint();
     }
 
-    /** Blends {@code amount} of {@code color} into {@code base}. */
-    private static Color mix(Color base, Color color, float amount) {
-        float inverse = 1f - amount;
+    private static Color labelLinkColor(Color foreground, Color background) {
+        float backgroundWeight = 0.45f;
+        float foregroundWeight = 1f - backgroundWeight;
         return new Color(
-                Math.round(base.getRed() * inverse + color.getRed() * amount),
-                Math.round(base.getGreen() * inverse + color.getGreen() * amount),
-                Math.round(base.getBlue() * inverse + color.getBlue() * amount));
+                Math.round(foreground.getRed() * foregroundWeight + background.getRed() * backgroundWeight),
+                Math.round(foreground.getGreen() * foregroundWeight + background.getGreen() * backgroundWeight),
+                Math.round(foreground.getBlue() * foregroundWeight + background.getBlue() * backgroundWeight));
     }
 
     /**

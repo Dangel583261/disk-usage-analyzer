@@ -37,8 +37,11 @@ import java.awt.GridBagLayout;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 
 /** Main application window: toolbar, tree, pie chart, status bar. */
 public final class MainFrame extends JFrame {
@@ -51,6 +54,8 @@ public final class MainFrame extends JFrame {
     private final JComboBox<String> driveCombo = new JComboBox<>();
     private final JButton browseButton = new JButton("Browse…");
     private final JButton analyzeButton = new JButton("Analyze");
+    private final JButton refreshButton = new JButton("Refresh");
+    private final JMenuItem refreshItem = new JMenuItem("Refresh");
     private final JButton cancelButton = new JButton("Cancel");
 
     private volatile DiskScanner activeScanner;
@@ -70,6 +75,8 @@ public final class MainFrame extends JFrame {
 
         browseButton.addActionListener(e -> browse());
         analyzeButton.addActionListener(e -> analyze());
+        refreshButton.addActionListener(e -> refresh());
+        refreshButton.setToolTipText("Rescan the selected folder and its subfolders");
         cancelButton.addActionListener(e -> {
             DiskScanner scanner = activeScanner;
             if (scanner != null) {
@@ -80,9 +87,10 @@ public final class MainFrame extends JFrame {
         // Selecting a folder in the tree switches the pie chart to its contents;
         // clicking a pie slice in turn selects that folder in the tree.
         treePanel.setOnSelect(this::onFolderSelected);
-        pieChartPanel.setOnSelect(node -> treePanel.selectAndReveal(node));
+        pieChartPanel.setOnSelect(treePanel::selectAndReveal);
 
         populateDrives();
+        setScanning(false);
     }
 
     private JComponent buildToolBar() {
@@ -105,6 +113,8 @@ public final class MainFrame extends JFrame {
         bar.add(browseButton);
         bar.add(Box.createHorizontalStrut(8));
         bar.add(analyzeButton);
+        bar.add(Box.createHorizontalStrut(4));
+        bar.add(refreshButton);
         bar.add(Box.createHorizontalStrut(4));
         bar.add(cancelButton);
         bar.add(Box.createHorizontalGlue());
@@ -153,12 +163,15 @@ public final class MainFrame extends JFrame {
         JMenuItem analyzeItem = new JMenuItem("Analyze…");
         analyzeItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK));
         analyzeItem.addActionListener(e -> analyze());
+        refreshItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0));
+        refreshItem.addActionListener(e -> refresh());
 
         JMenuItem exitItem = new JMenuItem("Exit");
         exitItem.addActionListener(e -> dispose());
 
         JMenu fileMenu = new JMenu("File");
         fileMenu.add(analyzeItem);
+        fileMenu.add(refreshItem);
         fileMenu.addSeparator();
         fileMenu.add(exitItem);
 
@@ -195,7 +208,7 @@ public final class MainFrame extends JFrame {
         }
         if (driveCombo.getItemCount() > 0) {
             driveCombo.setSelectedIndex(0);
-            setSelectedRoot(Path.of((String) driveCombo.getSelectedItem()));
+            setSelectedRoot(Path.of(driveCombo.getItemAt(0)));
         }
     }
 
@@ -240,36 +253,54 @@ public final class MainFrame extends JFrame {
                     "No folder selected", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        startScan(root, false);
+    }
+
+    private void refresh() {
+        if (activeScanner != null || treePanel.root() == null) {
+            return;
+        }
+        FileNode folder = treePanel.selectedFolder();
+        startScan((folder == null ? treePanel.root() : folder).path(), true);
+    }
+
+    private void startScan(Path root, boolean refreshing) {
         ScanRequest request;
         try {
+            if (refreshing && !root.equals(treePanel.root().path())) {
+                var attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!attrs.isDirectory() || attrs.isOther()) {
+                    throw new IllegalArgumentException("Folder is no longer a regular directory: " + root);
+                }
+            }
             request = ScanRequest.of(root);
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid path", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
-        DiskScanner scanner = new DiskScanner(request, uiListener());
+        DiskScanner scanner = new DiskScanner(request, uiListener(refreshing));
         activeScanner = scanner;
         setScanning(true);
-        statusLabel.setText("Scanning…");
+        statusLabel.setText(refreshing ? "Refreshing…" : "Scanning…");
 
-        Thread thread = new Thread(() -> {
-            try {
-                scanner.scan();
-            } catch (RuntimeException e) {
-                SwingUtilities.invokeLater(() -> {
-                    activeScanner = null;
-                    setScanning(false);
-                    statusLabel.setText("Scan failed");
-                    JOptionPane.showMessageDialog(this, e.getMessage(), "Scan failed", JOptionPane.ERROR_MESSAGE);
-                });
-            }
-        }, "disk-scan");
-        thread.setDaemon(true);
-        thread.start();
+        Thread.ofPlatform().daemon().name("disk-scan").start(() -> runScan(scanner));
     }
 
-    private ScanListener uiListener() {
+    private void runScan(DiskScanner scanner) {
+        try {
+            scanner.scan();
+        } catch (RuntimeException e) {
+            SwingUtilities.invokeLater(() -> {
+                activeScanner = null;
+                setScanning(false);
+                statusLabel.setText("Scan failed");
+                JOptionPane.showMessageDialog(this, e.getMessage(), "Scan failed", JOptionPane.ERROR_MESSAGE);
+            });
+        }
+    }
+
+    private ScanListener uiListener(boolean refreshing) {
         return new ScanListener() {
             /** Throttle UI repaints to one progress update per second. */
             private long lastUpdateMillis = -1;
@@ -281,15 +312,15 @@ public final class MainFrame extends JFrame {
                     return;
                 }
                 lastUpdateMillis = elapsed;
-                SwingUtilities.invokeLater(() -> updateProgress(progress));
+                SwingUtilities.invokeLater(() -> updateProgress(progress, refreshing));
             }
 
             @Override
             public void onCompleted(ScanResult result) {
                 SwingUtilities.invokeLater(() -> {
                     activeScanner = null;
+                    showResult(result, refreshing);
                     setScanning(false);
-                    showResult(result);
                 });
             }
         };
@@ -303,28 +334,42 @@ public final class MainFrame extends JFrame {
         setTitle("Disk Usage Analyzer — " + fullPath);
     }
 
-    private void updateProgress(ScanProgress progress) {
+    private void updateProgress(ScanProgress progress, boolean refreshing) {
         var s = progress.stats();
-        statusLabel.setText(("Scanning… %d files · %s · %d folders · %d errors · %.0fs").formatted(
-                s.files(), FormatUtils.bytes(s.bytes()), s.directories(), s.errors(),
+        statusLabel.setText(("%s… %d files · %s · %d folders · %d errors · %.0fs").formatted(
+                refreshing ? "Refreshing" : "Scanning", s.files(), FormatUtils.bytes(s.bytes()), s.directories(), s.errors(),
                 progress.elapsedMillis() / 1000.0));
         // Progress may dip briefly when a big folder reveals many new
         // subdirectories; keep the bar monotonic so it never moves backwards.
         progressBar.setValue(Math.max(progressBar.getValue(), progress.percentComplete()));
     }
 
-    private void showResult(ScanResult result) {
-        treePanel.setRoot(result.root());
-        onFolderSelected(result.root());
+    private void showResult(ScanResult result, boolean refreshing) {
+        if (refreshing && result.cancelled()) {
+            statusLabel.setText("Refresh cancelled");
+            return;
+        }
+
+        FileNode root = result.root();
+        if (refreshing && !treePanel.root().path().equals(root.path())) {
+            root = treePanel.root();
+            root.replaceDescendant(result.root());
+        }
+        treePanel.setRoot(root);
+        treePanel.selectAndReveal(result.root());
 
         var s = result.stats();
-        statusLabel.setText(("Done: %s total · %d files · %d folders · %d errors · %s").formatted(
+        statusLabel.setText(("%s: %s total · %d files · %d folders · %d errors · %s").formatted(
+                refreshing ? "Refreshed " + result.root().name() : "Done",
                 FormatUtils.bytes(s.bytes()), s.files(), s.directories(), s.errors(),
                 FormatUtils.duration(result.duration().toMillis())));
     }
 
     private void setScanning(boolean scanning) {
         analyzeButton.setEnabled(!scanning);
+        boolean canRefresh = !scanning && treePanel.root() != null;
+        refreshButton.setEnabled(canRefresh);
+        refreshItem.setEnabled(canRefresh);
         cancelButton.setEnabled(scanning);
         browseButton.setEnabled(!scanning);
         driveCombo.setEnabled(!scanning);

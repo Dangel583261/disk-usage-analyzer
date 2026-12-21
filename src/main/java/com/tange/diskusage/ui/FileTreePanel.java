@@ -94,6 +94,14 @@ public final class FileTreePanel extends JPanel {
         tree.scrollRowToVisible(0);
     }
 
+    public FileNode root() {
+        return (FileNode) tree.getModel().getRoot();
+    }
+
+    public FileNode selectedFolder() {
+        return (FileNode) tree.getLastSelectedPathComponent();
+    }
+
     /** Called whenever a folder is selected in the tree. */
     public void setOnSelect(Consumer<FileNode> onSelect) {
         this.onSelect = onSelect;
@@ -101,8 +109,10 @@ public final class FileTreePanel extends JPanel {
 
     /** Selects and reveals a node, expanding its ancestors as needed. */
     public void selectAndReveal(FileNode node) {
-        var root = (FileNode) tree.getModel().getRoot();
-        TreePath path = findPath(root, node);
+        if (node.path() == null) {
+            return;
+        }
+        TreePath path = findPath(root(), node);
         if (path == null) {
             return;
         }
@@ -120,6 +130,9 @@ public final class FileTreePanel extends JPanel {
     private static TreePath findPath(FileNode parent, FileNode target) {
         if (parent == target) {
             return new TreePath(parent);
+        }
+        if (parent == null || !target.path().startsWith(parent.path())) {
+            return null;
         }
         for (FileNode child : parent.sortedChildren()) {
             // The tree only contains directories; doing the same here also
@@ -150,13 +163,7 @@ public final class FileTreePanel extends JPanel {
         menu.show(tree, x, y);
     }
 
-    private static final class FileNodeTreeModel implements TreeModel {
-
-        private final FileNode root;
-
-        FileNodeTreeModel(FileNode root) {
-            this.root = root;
-        }
+    private record FileNodeTreeModel(FileNode root) implements TreeModel {
 
         @Override
         public Object getRoot() {
@@ -180,7 +187,7 @@ public final class FileTreePanel extends JPanel {
 
         @Override
         public int getIndexOfChild(Object parent, Object child) {
-            return subdirectories(nodeAt(parent)).indexOf(child);
+            return child instanceof FileNode node ? subdirectories(nodeAt(parent)).indexOf(node) : -1;
         }
 
         /** Only folders are shown in the tree; files live in the other views. */

@@ -79,6 +79,7 @@ You can also run the workflow manually from **Actions → Release → Run workfl
 4. Click a folder in the tree to make the pie chart show its contents.
 5. Click a pie slice to select that folder in the tree and drill into it. Deep selections automatically expand the tree.
 6. Double-click a folder to open it in your system file manager.
+7. Click **Refresh** or press **F5** to rescan the selected folder and its subfolders. With no folder selected, Refresh rescans the displayed root.
 
 ## What the scan counts
 

@@ -45,6 +45,26 @@ java -jar target/DiskUsageAnalyzer.jar
 
 You can also run the app from an IDE using `com.tange.diskusage.Main`.
 
+## Build native packages locally
+
+Use JDK 21 or newer with `jpackage` and Maven 3.9 or newer on your PATH. Run the script for your operating system from the repository root.
+
+**Windows PowerShell**
+
+```powershell
+.\build-windows.ps1
+```
+
+Double-click `target/portable/Disk Usage Analyzer/Disk Usage Analyzer.exe` to launch it. To share the portable app, use `target/portable/DiskUsageAnalyzer-windows.zip`.
+
+**macOS Terminal**
+
+```bash
+bash build-macos.sh
+```
+
+Open the DMG in `target/portable/`. The package uses the architecture of the JDK that runs `jpackage`.
+
 ## Releases (GitHub Actions)
 
 The **Release** workflow (`.github/workflows/release.yml`) builds and publishes a new GitHub Release **only when a version tag is pushed** — ordinary commits do not trigger it.
@@ -58,16 +78,16 @@ git push origin v1.0.0
 
 The workflow builds and attaches:
 
-- `DiskUsageAnalyzer-<version>-windows-x64.exe` — Windows installer (bundled Java runtime, Start Menu/desktop shortcuts, directory chooser)
+- `DiskUsageAnalyzer-<version>-windows-x64.zip` — portable Windows app with a bundled Java runtime
 - `DiskUsageAnalyzer-<version>-macos-arm64.dmg` — macOS installer for Apple Silicon
 - `DiskUsageAnalyzer-<version>-macos-x64.dmg` — macOS installer for Intel Macs
 - `DiskUsageAnalyzer-<version>.jar` — portable shaded jar for any platform with Java 21+
 
-Packaging uses the JDK's `jpackage` tool, so installers include their own Java runtime and do not require a separate Java installation.
+On Windows, extract the ZIP and double-click **Disk Usage Analyzer.exe**. The launcher displays a custom pie-chart icon in Explorer. Keep the executable in the extracted folder alongside its `app` and `runtime` directories.
 
-You can also run the workflow manually from **Actions → Release → Run workflow** to test the build without publishing a release; the installers are then available as workflow artifacts.
+The Windows app and macOS installers include a Java runtime. You can run the workflow manually from **Actions → Release → Run workflow** to test the build and download the workflow artifacts.
 
-> **Note:** Release installers are currently unsigned. Windows SmartScreen and macOS Gatekeeper will warn on first launch (on macOS, right-click the app → **Open**). Public distribution requires code signing and, for macOS, notarization.
+> **Note:** Release packages are currently unsigned. Windows SmartScreen or macOS Gatekeeper may warn on launch.
 
 ## Usage
 
@@ -92,7 +112,7 @@ The status bar reports total bytes, files, folders, errors, and elapsed time.
 ## Project Structure
 
 ```text
-.github/workflows/release.yml    # Tag-triggered release builds (exe/dmg/jar)
+.github/workflows/release.yml    # Tag-triggered release builds (zip/dmg/jar)
 src/main/java/com/tange/diskusage/
 ├── Main.java                     # App entry point, sets FlatLaf dark theme
 ├── core/

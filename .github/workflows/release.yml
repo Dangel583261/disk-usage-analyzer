@@ -40,8 +40,8 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Building version $VERSION"
 
-  build-installers:
-    name: Build ${{ matrix.platform }} installer
+  build-packages:
+    name: Build ${{ matrix.platform }} package
     needs: version
     strategy:
       fail-fast: false
@@ -49,7 +49,7 @@ jobs:
         include:
           - os: windows-latest
             platform: windows-x64
-            type: exe
+            type: zip
           - os: macos-15
             platform: macos-arm64
             type: dmg
@@ -68,36 +68,10 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Ensure WiX Toolset is available (Windows)
-        if: matrix.type == 'exe'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Find-WixBin {
-            $cmd = Get-Command candle.exe -ErrorAction SilentlyContinue
-            if ($cmd) { return Split-Path $cmd.Source }
-            $dirs = @()
-            foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
-              if ($base -and (Test-Path $base)) {
-                $dirs += Get-ChildItem $base -Directory -Filter 'WiX Toolset v3*' -ErrorAction SilentlyContinue |
-                  ForEach-Object { Join-Path $_.FullName 'bin' }
-              }
-            }
-            return $dirs | Where-Object { Test-Path (Join-Path $_ 'candle.exe') } | Select-Object -First 1
-          }
-          $bin = Find-WixBin
-          if (-not $bin) {
-            choco install wixtoolset --version=3.14.1 -y --no-progress
-            $bin = Find-WixBin
-          }
-          if (-not $bin) { throw 'WiX Toolset v3 (candle.exe) not found.' }
-          Write-Host "Using WiX Toolset at $bin"
-          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-
       - name: Build shaded jar
         run: mvn -B -ntp clean package
 
-      - name: Build ${{ matrix.type }} installer
+      - name: Package application
         shell: bash
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -119,32 +93,28 @@ jobs:
             --dest dist
           )
 
-          if [[ "$PACKAGE_TYPE" == "exe" ]]; then
+          if [[ "$PACKAGE_TYPE" == "zip" ]]; then
             jpackage "${COMMON[@]}" \
-              --type exe \
-              --win-dir-chooser \
-              --win-menu \
-              --win-menu-group "Disk Usage Analyzer" \
-              --win-per-user-install \
-              --win-shortcut \
-              --win-upgrade-uuid "8f5c2b1a-3d4e-4f6a-9b7c-1d2e3f4a5b6c"
+              --type app-image \
+              --icon packaging/windows/DiskUsageAnalyzer.ico
           else
             jpackage "${COMMON[@]}" \
               --type dmg \
               --mac-package-identifier com.tange.diskusage
+            mv dist/*.dmg "dist/DiskUsageAnalyzer-${VERSION}-${PLATFORM}.dmg"
           fi
 
-          BUILT=$(find dist -maxdepth 1 -type f \( -name "*.exe" -o -name "*.dmg" \) | head -n 1)
-          if [[ -z "$BUILT" ]]; then
-            echo "::error::jpackage did not produce an installer"
-            ls -la dist
-            exit 1
-          fi
-          FINAL="dist/DiskUsageAnalyzer-${VERSION}-${PLATFORM}.${PACKAGE_TYPE}"
-          mv "$BUILT" "$FINAL"
-          ls -lh "$FINAL"
+      - name: Archive portable Windows app
+        if: matrix.type == 'zip'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          Compress-Archive -LiteralPath 'dist/Disk Usage Analyzer' `
+            -DestinationPath "dist/DiskUsageAnalyzer-${env:VERSION}-${env:PLATFORM}.zip"
 
-      - name: Upload installer artifact
+      - name: Upload package artifact
         uses: actions/upload-artifact@v7
         with:
           name: DiskUsageAnalyzer-${{ matrix.platform }}
@@ -186,7 +156,7 @@ jobs:
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, build-installers, build-jar]
+    needs: [version, build-packages, build-jar]
     runs-on: ubuntu-latest
     permissions:
       contents: write

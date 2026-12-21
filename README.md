@@ -45,6 +45,30 @@ java -jar target/DiskUsageAnalyzer.jar
 
 You can also run the app from an IDE using `com.tange.diskusage.Main`.
 
+## Releases (GitHub Actions)
+
+The **Release** workflow (`.github/workflows/release.yml`) builds and publishes a new GitHub Release **only when a version tag is pushed** — ordinary commits do not trigger it.
+
+Create a release with:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+The workflow builds and attaches:
+
+- `DiskUsageAnalyzer-<version>-windows-x64.exe` — Windows installer (bundled Java runtime, Start Menu/desktop shortcuts, directory chooser)
+- `DiskUsageAnalyzer-<version>-macos-arm64.dmg` — macOS installer for Apple Silicon
+- `DiskUsageAnalyzer-<version>-macos-x64.dmg` — macOS installer for Intel Macs
+- `DiskUsageAnalyzer-<version>.jar` — portable shaded jar for any platform with Java 21+
+
+Packaging uses the JDK's `jpackage` tool, so installers include their own Java runtime and do not require a separate Java installation.
+
+You can also run the workflow manually from **Actions → Release → Run workflow** to test the build without publishing a release; the installers are then available as workflow artifacts.
+
+> **Note:** Release installers are currently unsigned. Windows SmartScreen and macOS Gatekeeper will warn on first launch (on macOS, right-click the app → **Open**). Public distribution requires code signing and, for macOS, notarization.
+
 ## Usage
 
 1. Choose a drive from the **Root** dropdown, or click **Browse…** to pick any folder.
@@ -67,6 +91,7 @@ The status bar reports total bytes, files, folders, errors, and elapsed time.
 ## Project Structure
 
 ```text
+.github/workflows/release.yml    # Tag-triggered release builds (exe/dmg/jar)
 src/main/java/com/tange/diskusage/
 ├── Main.java                     # App entry point, sets FlatLaf dark theme
 ├── core/

@@ -1,0 +1,216 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version for a manual test build (no release is published)'
+        required: true
+        default: '1.0.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Determine version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${INPUT_VERSION:-0.0.0}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Version '$VERSION' is not numeric. Use tags like v1.0.0."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building version $VERSION"
+
+  build-installers:
+    name: Build ${{ matrix.platform }} installer
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            type: exe
+          - os: macos-15
+            platform: macos-arm64
+            type: dmg
+          - os: macos-15-intel
+            platform: macos-x64
+            type: dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Ensure WiX Toolset is available (Windows)
+        if: matrix.type == 'exe'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Find-WixBin {
+            $cmd = Get-Command candle.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return Split-Path $cmd.Source }
+            $dirs = @()
+            foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+              if ($base -and (Test-Path $base)) {
+                $dirs += Get-ChildItem $base -Directory -Filter 'WiX Toolset v3*' -ErrorAction SilentlyContinue |
+                  ForEach-Object { Join-Path $_.FullName 'bin' }
+              }
+            }
+            return $dirs | Where-Object { Test-Path (Join-Path $_ 'candle.exe') } | Select-Object -First 1
+          }
+          $bin = Find-WixBin
+          if (-not $bin) {
+            choco install wixtoolset --version=3.14.1 -y --no-progress
+            $bin = Find-WixBin
+          }
+          if (-not $bin) { throw 'WiX Toolset v3 (candle.exe) not found.' }
+          Write-Host "Using WiX Toolset at $bin"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build shaded jar
+        run: mvn -B -ntp clean package
+
+      - name: Build ${{ matrix.type }} installer
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          PACKAGE_TYPE: ${{ matrix.type }}
+        run: |
+          mkdir -p build/input dist
+          cp target/DiskUsageAnalyzer.jar build/input/
+
+          COMMON=(
+            --name "Disk Usage Analyzer"
+            --app-version "$VERSION"
+            --vendor "Tange"
+            --description "Fast disk usage analyzer"
+            --copyright "Copyright (c) Tange"
+            --input build/input
+            --main-jar DiskUsageAnalyzer.jar
+            --main-class com.tange.diskusage.Main
+            --dest dist
+          )
+
+          if [[ "$PACKAGE_TYPE" == "exe" ]]; then
+            jpackage "${COMMON[@]}" \
+              --type exe \
+              --win-dir-chooser \
+              --win-menu \
+              --win-menu-group "Disk Usage Analyzer" \
+              --win-per-user-install \
+              --win-shortcut \
+              --win-upgrade-uuid "8f5c2b1a-3d4e-4f6a-9b7c-1d2e3f4a5b6c"
+          else
+            jpackage "${COMMON[@]}" \
+              --type dmg \
+              --mac-package-identifier com.tange.diskusage
+          fi
+
+          BUILT=$(find dist -maxdepth 1 -type f \( -name "*.exe" -o -name "*.dmg" \) | head -n 1)
+          if [[ -z "$BUILT" ]]; then
+            echo "::error::jpackage did not produce an installer"
+            ls -la dist
+            exit 1
+          fi
+          FINAL="dist/DiskUsageAnalyzer-${VERSION}-${PLATFORM}.${PACKAGE_TYPE}"
+          mv "$BUILT" "$FINAL"
+          ls -lh "$FINAL"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DiskUsageAnalyzer-${{ matrix.platform }}
+          path: dist/DiskUsageAnalyzer-*-${{ matrix.platform }}.${{ matrix.type }}
+          if-no-files-found: error
+
+  build-jar:
+    name: Build portable jar
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build shaded jar
+        run: mvn -B -ntp clean package
+
+      - name: Rename jar
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: cp target/DiskUsageAnalyzer.jar "DiskUsageAnalyzer-${VERSION}.jar"
+
+      - name: Upload jar artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: DiskUsageAnalyzer-jar
+          path: DiskUsageAnalyzer-*.jar
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [version, build-installers, build-jar]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: assets
+          pattern: DiskUsageAnalyzer-*
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh assets
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber --repo "$REPO"
+          else
+            gh release create "$TAG" assets/* \
+              --repo "$REPO" \
+              --title "Disk Usage Analyzer $VERSION" \
+              --generate-notes
+          fi

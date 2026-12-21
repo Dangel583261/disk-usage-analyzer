@@ -67,26 +67,42 @@ public final class FileNode {
      * sizes and sort order of its ancestors. Call from the tree's owning thread.
      */
     public void replaceDescendant(FileNode replacement) {
-        if (path.equals(replacement.path) || !replacement.path.startsWith(path)) {
+        updateDescendant(replacement.path, replacement);
+    }
+
+    /** Removes a missing descendant and returns its parent for selection. */
+    public FileNode removeDescendant(Path descendant) {
+        return updateDescendant(descendant, null);
+    }
+
+    private FileNode updateDescendant(Path descendant, FileNode replacement) {
+        if (path.equals(descendant) || !descendant.startsWith(path)) {
             throw new IllegalArgumentException("Expected a descendant of " + path);
         }
 
         var ancestors = new ArrayList<FileNode>();
         FileNode current = this;
-        for (Path component : path.relativize(replacement.path)) {
+        for (Path component : path.relativize(descendant)) {
             ancestors.add(current);
             current = current.children == null ? null : current.children.get(component.toString());
             if (current == null) {
-                throw new IllegalArgumentException("Missing descendant: " + replacement.path);
+                throw new IllegalArgumentException("Missing descendant: " + descendant);
             }
         }
 
-        ancestors.getLast().children.put(current.name, replacement);
-        long difference = replacement.size - current.size;
+        var parent = ancestors.getLast();
+        long difference = -current.size;
+        if (replacement == null) {
+            parent.children.remove(current.name);
+        } else {
+            parent.children.put(current.name, replacement);
+            difference += replacement.size;
+        }
         for (FileNode ancestor : ancestors) {
             ancestor.size += difference;
             ancestor.sortedChildren = null;
         }
+        return parent;
     }
 
     public String name() {

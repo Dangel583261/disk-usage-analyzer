@@ -40,6 +40,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 
@@ -265,35 +266,39 @@ public final class MainFrame extends JFrame {
     }
 
     private void startScan(Path root, boolean refreshing) {
-        ScanRequest request;
-        try {
-            if (refreshing && !root.equals(treePanel.root().path())) {
-                var attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                if (!attrs.isDirectory() || attrs.isOther()) {
-                    throw new IllegalArgumentException("Folder is no longer a regular directory: " + root);
-                }
-            }
-            request = ScanRequest.of(root);
-        } catch (IOException | RuntimeException e) {
-            JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid path", JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
+        boolean refreshSubtree = refreshing && !root.equals(treePanel.root().path());
+        var request = new ScanRequest(root, ScanRequest.defaultThreads());
         DiskScanner scanner = new DiskScanner(request, uiListener(refreshing));
         activeScanner = scanner;
         setScanning(true);
         statusLabel.setText(refreshing ? "Refreshing…" : "Scanning…");
 
-        Thread.ofPlatform().daemon().name("disk-scan").start(() -> runScan(scanner));
+        Thread.ofPlatform().daemon().name("disk-scan").start(() -> runScan(scanner, root, refreshSubtree));
     }
 
-    private void runScan(DiskScanner scanner) {
+    private void runScan(DiskScanner scanner, Path root, boolean refreshSubtree) {
         try {
+            if (refreshSubtree) {
+                var attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (!attrs.isDirectory() || attrs.isOther()) {
+                    throw new IOException("Folder is no longer a regular directory: " + root);
+                }
+            } else if (!Files.isDirectory(root)) {
+                throw new IOException("Not a directory: " + root);
+            }
             scanner.scan();
-        } catch (RuntimeException e) {
+        } catch (IOException | RuntimeException e) {
             SwingUtilities.invokeLater(() -> {
                 activeScanner = null;
                 setScanning(false);
+                if (refreshSubtree && e instanceof NoSuchFileException) {
+                    FileNode displayedRoot = treePanel.root();
+                    FileNode parent = displayedRoot.removeDescendant(root);
+                    treePanel.setRoot(displayedRoot);
+                    treePanel.selectAndReveal(parent);
+                    statusLabel.setText("Folder no longer exists: " + root);
+                    return;
+                }
                 statusLabel.setText("Scan failed");
                 JOptionPane.showMessageDialog(this, e.getMessage(), "Scan failed", JOptionPane.ERROR_MESSAGE);
             });

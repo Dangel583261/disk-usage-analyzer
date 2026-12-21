@@ -76,4 +76,26 @@ class DiskScannerTest {
         assertSame(originalSibling, tree.sortedChildren().getLast());
         assertEquals(5, originalSibling.totalSize());
     }
+
+    @Test
+    void removingADeletedFolderUpdatesItsParentAndTheRoot() throws IOException {
+        var target = Files.createDirectories(root.resolve("parent").resolve("target"));
+        var removedFile = Files.write(target.resolve("file"), new byte[12]);
+        Files.write(target.getParent().resolve("retained"), new byte[4]);
+        Files.write(root.resolve("sibling"), new byte[8]);
+        var tree = new DiskScanner(ScanRequest.of(root)).scan().root();
+        var parent = tree.sortedChildren().getFirst();
+        assertEquals(24, tree.totalSize());
+        assertEquals(2, parent.sortedChildren().size());
+
+        Files.delete(removedFile);
+        Files.delete(target);
+        assertSame(parent, tree.removeDescendant(target));
+
+        assertEquals(12, tree.totalSize());
+        assertEquals(4, parent.totalSize());
+        assertEquals("sibling", tree.sortedChildren().getFirst().name());
+        assertEquals(1, parent.sortedChildren().size());
+        assertEquals("retained", parent.sortedChildren().getFirst().name());
+    }
 }

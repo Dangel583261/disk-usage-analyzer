@@ -34,6 +34,8 @@ import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.io.File;
@@ -58,6 +60,7 @@ public final class MainFrame extends JFrame {
     private final JButton refreshButton = new JButton("Refresh");
     private final JMenuItem refreshItem = new JMenuItem("Refresh");
     private final JButton cancelButton = new JButton("Cancel");
+    private final JButton copyPathButton = new JButton("Copy Path");
 
     private volatile DiskScanner activeScanner;
     private Path selectedRoot;
@@ -122,6 +125,11 @@ public final class MainFrame extends JFrame {
         selectedPathLabel.setHorizontalAlignment(SwingConstants.RIGHT);
         selectedPathLabel.setMinimumSize(new Dimension(0, selectedPathLabel.getPreferredSize().height));
         bar.add(selectedPathLabel);
+        bar.add(Box.createHorizontalStrut(4));
+        copyPathButton.setEnabled(false);
+        copyPathButton.setToolTipText("Copy the current folder's full path to the clipboard");
+        copyPathButton.addActionListener(e -> copyCurrentPath());
+        bar.add(copyPathButton);
         return bar;
     }
 
@@ -333,10 +341,22 @@ public final class MainFrame extends JFrame {
 
     private void onFolderSelected(FileNode node) {
         pieChartPanel.setData(node);
+        pieChartPanel.setParentFolder(treePanel.selectedParentFolder());
         String fullPath = node.path() != null ? node.path().toString() : node.name();
         selectedPathLabel.setText(fullPath);
         selectedPathLabel.setToolTipText(fullPath);
+        copyPathButton.setEnabled(node.path() != null);
         setTitle("Disk Usage Analyzer — " + fullPath);
+    }
+
+    private void copyCurrentPath() {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .setContents(new StringSelection(selectedPathLabel.getText()), null);
+            statusLabel.setText("Path copied to clipboard");
+        } catch (IllegalStateException e) {
+            statusLabel.setText("Clipboard is busy. Try Copy Path again.");
+        }
     }
 
     private void updateProgress(ScanProgress progress, boolean refreshing) {

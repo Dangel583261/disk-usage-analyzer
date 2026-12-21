@@ -15,12 +15,14 @@ import org.jfree.data.general.DefaultPieDataset;
 import org.jfree.data.general.PieDataset;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.border.TitledBorder;
 import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Font;
@@ -57,6 +59,8 @@ public final class PieChartPanel extends JPanel {
     private static final double MIN_OTHER_SHARE = 0.005;
 
     private final CardLayout cards = new CardLayout();
+    private final JPanel content = new JPanel(cards);
+    private final JButton upButton = new JButton("Up");
     private final TitledBorder titleBorder = BorderFactory.createTitledBorder("Top-level distribution");
     private final ChartPanel chartPanel;
     private final PiePlot<String> plot;
@@ -64,12 +68,21 @@ public final class PieChartPanel extends JPanel {
     /** Dataset key (unique slice label) to the node it represents. */
     private final Map<String, FileNode> nodesByKey = new LinkedHashMap<>();
     private long total;
+    private FileNode parentFolder;
     private Consumer<FileNode> onSelect = node -> {
     };
 
     public PieChartPanel() {
-        setLayout(cards);
+        setLayout(new BorderLayout());
         setBorder(titleBorder);
+
+        upButton.setToolTipText("Go to parent folder");
+        upButton.setEnabled(false);
+        upButton.addActionListener(e -> onSelect.accept(parentFolder));
+        var navigation = new JPanel(new BorderLayout());
+        navigation.add(upButton, BorderLayout.LINE_START);
+        add(navigation, BorderLayout.NORTH);
+        add(content, BorderLayout.CENTER);
 
         var initialDataset = new DefaultPieDataset<String>();
         // No bottom legend: slices are labelled directly and hover shows details.
@@ -89,9 +102,9 @@ public final class PieChartPanel extends JPanel {
         plot.setShadowPaint(null);
         chartPanel = new ChartPanel(chart);
         chartPanel.setMouseWheelEnabled(false);
-        add(chartPanel, "chart");
+        content.add(chartPanel, "chart");
 
-        add(new JLabel("No data to display", SwingConstants.CENTER), "empty");
+        content.add(new JLabel("No data to display", SwingConstants.CENTER), "empty");
 
         chartPanel.addChartMouseListener(new ChartMouseListener() {
             @Override
@@ -122,7 +135,12 @@ public final class PieChartPanel extends JPanel {
             }
         });
         applyTheme();
-        cards.show(this, "empty");
+        cards.show(content, "empty");
+    }
+
+    public void setParentFolder(FileNode parentFolder) {
+        this.parentFolder = parentFolder;
+        upButton.setEnabled(parentFolder != null);
     }
 
     /** Shows the direct contents of {@code directory} and updates the title. */
@@ -146,7 +164,7 @@ public final class PieChartPanel extends JPanel {
         if (sorted.isEmpty()) {
             total = 0;
             plot.setDataset(dataset);
-            cards.show(this, "empty");
+            cards.show(content, "empty");
             return;
         }
 
@@ -188,9 +206,9 @@ public final class PieChartPanel extends JPanel {
         total = shownTotal;
         plot.setDataset(dataset);
         if (dataset.getItemCount() == 0) {
-            cards.show(this, "empty");
+            cards.show(content, "empty");
         } else {
-            cards.show(this, "chart");
+            cards.show(content, "chart");
         }
     }
 

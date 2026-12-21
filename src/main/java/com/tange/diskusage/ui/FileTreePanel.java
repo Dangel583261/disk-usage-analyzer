@@ -102,6 +102,12 @@ public final class FileTreePanel extends JPanel {
         return (FileNode) tree.getLastSelectedPathComponent();
     }
 
+    public FileNode selectedParentFolder() {
+        TreePath selection = tree.getSelectionPath();
+        TreePath parent = selection == null ? null : selection.getParentPath();
+        return parent == null ? null : (FileNode) parent.getLastPathComponent();
+    }
+
     /** Called whenever a folder is selected in the tree. */
     public void setOnSelect(Consumer<FileNode> onSelect) {
         this.onSelect = onSelect;
@@ -163,7 +169,15 @@ public final class FileTreePanel extends JPanel {
         menu.show(tree, x, y);
     }
 
-    private record FileNodeTreeModel(FileNode root) implements TreeModel {
+    // Swing uses model equality to decide whether to notify the tree UI.
+    // A subtree refresh needs a distinct model even when it reuses the root.
+    private static final class FileNodeTreeModel implements TreeModel {
+
+        private final FileNode root;
+
+        private FileNodeTreeModel(FileNode root) {
+            this.root = root;
+        }
 
         @Override
         public Object getRoot() {

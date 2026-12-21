@@ -150,6 +150,7 @@ jobs:
           name: DiskUsageAnalyzer-${{ matrix.platform }}
           path: dist/DiskUsageAnalyzer-*-${{ matrix.platform }}.${{ matrix.type }}
           if-no-files-found: error
+          retention-days: 1
 
   build-jar:
     name: Build portable jar
@@ -180,6 +181,7 @@ jobs:
           name: DiskUsageAnalyzer-jar
           path: DiskUsageAnalyzer-*.jar
           if-no-files-found: error
+          retention-days: 1
 
   release:
     name: Publish GitHub release
